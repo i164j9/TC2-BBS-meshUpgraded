@@ -22,7 +22,7 @@ from command_handlers import configure_menu_items
 from config_init import get_interface, init_cli_parser, initialize_config, merge_config
 from db_operations import configure_database, flush_pending_sync, initialize_database
 
-#from js8call_integration import JS8CallClient
+# from js8call_integration import JS8CallClient
 from message_processing import on_receive
 from utils import configure_messaging, configure_utf8_output, safe_print
 
@@ -61,6 +61,7 @@ def display_banner():
    ██║   ╚██████╗███████╗      ██████╔╝██████╔╝███████║
    ╚═╝    ╚═════╝╚══════╝      ╚═════╝ ╚═════╝ ╚══════╝
 Meshtastic / MeshCore Version
+https://github.com/i164j9/TC2-BBS-mesh-main
 """
     safe_print(banner)
 
