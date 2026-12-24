@@ -1,7 +1,24 @@
 services:
   tc2-bbs-mesh:
-    build: .
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
     restart: always
     volumes:
-      - ./config:/home/mesh/bbs/config
+      - bbs-config:/home/mesh/bbs/config
+      - bbs-data:/home/mesh/bbs/data
+    devices:
+      - "${BBS_SERIAL_DEVICE:-/dev/ttyUSB0}:${BBS_SERIAL_DEVICE:-/dev/ttyUSB0}"
+    group_add:
+      - dialout
+    environment:
+      TC2_BBS_DB_PATH: /home/mesh/bbs/data/bulletins.db
+      BBS_INTERFACE_TYPE: "${BBS_INTERFACE_TYPE:-serial}"
+      BBS_SERIAL_PORT: "${BBS_SERIAL_DEVICE:-/dev/ttyUSB0}"
+      MESHTASTIC_INTERFACE_TYPE: serial
+      MESHTASTIC_SERIAL_PORT: "${BBS_SERIAL_DEVICE:-/dev/ttyUSB0}"
     container_name: tc2-bbs-mesh
+
+volumes:
+  bbs-config:
+  bbs-data:

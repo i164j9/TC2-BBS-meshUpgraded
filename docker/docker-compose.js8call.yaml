@@ -1,0 +1,12 @@
+# Dormant configuration: JS8Call startup and routing are currently disabled in
+# server.py and message_processing.py. This override alone does not enable it.
+services:
+  tc2-bbs-mesh:
+    network_mode: host
+    environment:
+      JS8CALL_HOST: 127.0.0.1
+      JS8CALL_PORT: 2442
+      JS8CALL_DB_FILE: /home/mesh/bbs/data/js8call.db
+      JS8CALL_GROUPS: "${JS8CALL_GROUPS:-}"
+      JS8CALL_URGENT_GROUPS: "${JS8CALL_URGENT_GROUPS:-}"
+      JS8CALL_STORE_MESSAGES: "${JS8CALL_STORE_MESSAGES:-true}"

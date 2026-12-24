@@ -1,20 +1,26 @@
+import argparse
 import configparser
+import os
 import time
-from typing import Any, Optional
-import meshtastic.stream_interface
+from pathlib import Path
+from typing import Any
+
 import meshtastic.serial_interface
 import meshtastic.tcp_interface
 import serial.tools.list_ports
-import argparse
+
+from meshcore_interface import MeshCoreInterface
 
 
 def init_cli_parser() -> argparse.Namespace:
-    """Function build the CLI parser and parses the arguments.
+    """Build the CLI parser and parse the arguments.
 
     Returns:
         argparse.ArgumentParser: Argparse namespace with processed CLI args
     """
-    parser = argparse.ArgumentParser(description="Meshtastic BBS system")
+    parser = argparse.ArgumentParser(
+        description="TC2-BBS for Meshtastic and MeshCore"
+    )
     
     parser.add_argument(
         "--config", "-c",
@@ -25,26 +31,26 @@ def init_cli_parser() -> argparse.Namespace:
     parser.add_argument(
         "--interface-type", "-i",
         action="store",
-        choices=['serial', 'tcp'],
-        help="Node interface type",
+        choices=['serial', 'tcp', 'meshcore_serial'],
+        help="Radio interface type",
         default=None)
     
     parser.add_argument(
         "--port", "-p",
         action="store",
-        help="Serial port",
+        help="Serial device",
         default=None)
     
     parser.add_argument(
         "--host", 
         action="store",
-        help="TCP host address",
+        help="Meshtastic TCP hostname",
         default=None)
     
     parser.add_argument(
         "--mqtt-topic", '-t', 
         action="store",
-        help="MQTT topic to subscribe",
+        help="In-process Meshtastic pubsub receive topic",
         default=None)
     #
     # Add extra arguments here
@@ -84,9 +90,9 @@ def merge_config(system_config:dict[str, Any], args:argparse.Namespace) -> dict[
     return system_config
 
 
-def initialize_config(config_file: Optional[str] = None) -> dict[str, Any]:
+def initialize_config(config_file: str | None = None) -> dict[str, Any]:
     """
-    Function reads and parses system configuration file
+    Read and parse the system configuration file.
 
     Returns a dict with the following entries:
     config - parsed config file
@@ -99,13 +105,14 @@ def initialize_config(config_file: Optional[str] = None) -> dict[str, Any]:
         config_file (str, optional): Path to config file. Function reads from './config.ini' if this arg is set to None. Defaults to None.
 
     Returns:
-        dict: dict with system configuration, ad described above
+        dict: System configuration as described above.
     """
     config = configparser.ConfigParser()
 
     if config_file is None:
         config_file = "config.ini"
     config.read(config_file)
+    config_directory = Path(config_file).resolve().parent
 
     interface_type = config['interface']['type']
     hostname = config['interface'].get('hostname', None)
@@ -127,6 +134,14 @@ def initialize_config(config_file: Optional[str] = None) -> dict[str, Any]:
 
     print(f"Nodes with Urgent board permissions: {allowed_nodes}")
 
+    configured_database_path = os.environ.get(
+        'TC2_BBS_DB_PATH',
+        config.get('database', 'path', fallback='bulletins.db')
+    )
+    database_path = Path(configured_database_path)
+    if not database_path.is_absolute():
+        database_path = config_directory / database_path
+
     return {
         'config': config,
         'interface_type': interface_type,
@@ -136,19 +151,30 @@ def initialize_config(config_file: Optional[str] = None) -> dict[str, Any]:
         'allowed_nodes': allowed_nodes,
         'mqtt_topic': config.get(
             'interface', 'mqtt_topic', fallback='meshtastic.receive'
-        )
+        ),
+        'message_max_payload_bytes': config.getint(
+            'messaging', 'max_payload_bytes', fallback=200
+        ),
+        'message_send_delay_seconds': config.getfloat(
+            'messaging', 'send_delay_seconds', fallback=2.0
+        ),
+        'meshcore_baudrate': config.getint(
+            'interface', 'baudrate', fallback=115200
+        ),
+        'meshcore_public_channel': config.getint(
+            'interface', 'public_channel', fallback=0
+        ),
+        'database_path': str(database_path),
     }
 
 
 
-def get_interface(system_config:dict[str, Any]) -> meshtastic.stream_interface.StreamInterface:
+def get_interface(system_config:dict[str, Any]) -> Any:
     """
-    Function opens and returns an instance meshtastic interface of type specified by the configuration
+    Open the configured Meshtastic or MeshCore radio interface.
     
-    Function creates and returns an instance of a class inheriting from meshtastic.stream_interface.StreamInterface.
-    The type of the class depends on the type of the interface specified by the system configuration.
-    For 'serial' interfaces, function returns an instance of meshtastic.serial_interface.SerialInterface,
-    and for 'tcp' interface, an instance of meshtastic.tcp_interface.TCPInterface.
+    Meshtastic supports serial and TCP interfaces. MeshCore uses a serial
+    Companion adapter that presents the interface expected by the BBS.
 
     Args:
         system_config (dict[str, Any]): A dict with system configuration. See description of initialize_config() for details.
@@ -161,7 +187,7 @@ def get_interface(system_config:dict[str, Any]) -> meshtastic.stream_interface.S
                 - Hostname not provided for TCP interface
 
     Returns:
-        meshtastic.stream_interface.StreamInterface: An instance of StreamInterface
+        Any: The configured radio adapter.
     """
     while True:
         try:
@@ -181,6 +207,14 @@ def get_interface(system_config:dict[str, Any]) -> meshtastic.stream_interface.S
                 if not system_config['hostname']:
                     raise ValueError("Hostname must be specified for TCP interface")
                 return meshtastic.tcp_interface.TCPInterface(hostname=system_config['hostname'])
+            elif system_config['interface_type'] == 'meshcore_serial':
+                if not system_config['port']:
+                    raise ValueError("Serial port must be specified for MeshCore")
+                return MeshCoreInterface(
+                    system_config['port'],
+                    baudrate=system_config['meshcore_baudrate'],
+                    public_channel=system_config['meshcore_public_channel'],
+                )
             else:
                 raise ValueError("Invalid interface type specified in config file")
         except PermissionError as e:

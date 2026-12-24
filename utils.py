@@ -1,11 +1,46 @@
 import logging
+import sys
 import threading
 import time
 from copy import deepcopy
 
 USER_STATE_TTL_SECONDS = 3600
+MAX_MESHTASTIC_PAYLOAD_BYTES = 228
+message_max_payload_bytes = 220
+message_send_delay_seconds = 0.5
 user_states = {}
+user_channels = {}
 user_states_lock = threading.Lock()
+
+
+def configure_utf8_output():
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding='utf-8', errors='replace')
+        except (OSError, ValueError) as error:
+            logging.warning("Unable to configure UTF-8 output: %s", error)
+
+
+def safe_print(message='', **kwargs):
+    encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
+    safe_message = str(message).encode(encoding, errors='replace').decode(encoding)
+    print(safe_message, **kwargs)
+
+
+def configure_messaging(max_payload_bytes=200, send_delay_seconds=2.0):
+    if not 1 <= max_payload_bytes <= MAX_MESHTASTIC_PAYLOAD_BYTES:
+        raise ValueError(
+            f"Message payload size must be between 1 and {MAX_MESHTASTIC_PAYLOAD_BYTES} bytes."
+        )
+    if send_delay_seconds < 0:
+        raise ValueError("Message send delay cannot be negative.")
+
+    global message_max_payload_bytes, message_send_delay_seconds
+    message_max_payload_bytes = max_payload_bytes
+    message_send_delay_seconds = send_delay_seconds
 
 
 def update_user_state(user_id, state):
@@ -27,6 +62,26 @@ def get_user_state(user_id):
             user_states.pop(user_id, None)
             return None
         return deepcopy(state)
+
+
+def record_user_channel(user_id, channel_index):
+    if channel_index is None:
+        return
+    with user_states_lock:
+        user_channels[user_id] = (channel_index, time.monotonic())
+
+
+def get_user_channel(user_id):
+    with user_states_lock:
+        entry = user_channels.get(user_id)
+        if entry is None:
+            return None
+
+        channel_index, updated_at = entry
+        if time.monotonic() - updated_at > USER_STATE_TTL_SECONDS:
+            user_channels.pop(user_id, None)
+            return None
+        return channel_index
 
 
 def split_message_by_utf8_bytes(message, max_payload_size):
@@ -51,14 +106,20 @@ def split_message_by_utf8_bytes(message, max_payload_size):
 
 
 def send_message(message, destination, interface):
-    max_payload_size = 200
-    for chunk in split_message_by_utf8_bytes(message, max_payload_size):
+    channel_index = get_user_channel(destination)
+    for chunk in split_message_by_utf8_bytes(message, message_max_payload_bytes):
         try:
+            send_options = {
+                'text': chunk,
+                'destinationId': destination,
+                'wantAck': True,
+                'wantResponse': False,
+            }
+            if channel_index is not None:
+                send_options['channelIndex'] = channel_index
+
             d = interface.sendText(
-                text=chunk,
-                destinationId=destination,
-                wantAck=True,
-                wantResponse=False
+                **send_options
             )
             destid = get_node_id_from_num(destination, interface)
             chunk = chunk.replace('\n', '\\n')
@@ -66,7 +127,7 @@ def send_message(message, destination, interface):
         except Exception:
             logging.exception("Reply send failed")
 
-        time.sleep(2)
+        time.sleep(message_send_delay_seconds)
 
 
 def get_node_info(interface, short_name):

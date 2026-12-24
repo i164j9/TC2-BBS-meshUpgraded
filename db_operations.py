@@ -3,6 +3,7 @@ import sqlite3
 import threading
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 from meshtastic import BROADCAST_NUM
 
@@ -15,10 +16,24 @@ from utils import (
 
 
 thread_local = threading.local()
+database_path = Path('bulletins.db')
+
+
+def configure_database(path):
+    global database_path
+    configured_path = Path(path)
+    if configured_path == database_path:
+        return
+
+    connection = getattr(thread_local, 'connection', None)
+    if connection is not None:
+        connection.close()
+        del thread_local.connection
+    database_path = configured_path
 
 def get_db_connection():
     if not hasattr(thread_local, 'connection'):
-        thread_local.connection = sqlite3.connect('bulletins.db')
+        thread_local.connection = sqlite3.connect(database_path)
     return thread_local.connection
 
 def initialize_database():

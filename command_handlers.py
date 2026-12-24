@@ -1,18 +1,26 @@
 import configparser
 import logging
-import random
+import secrets
 import time
 
 from db_operations import (
-    add_bulletin, add_mail, delete_mail,
-    get_bulletin_content, get_bulletins,
-    get_mail, get_mail_content,
-    add_channel, get_channels, get_sender_id_by_mail_id
+    add_bulletin,
+    add_channel,
+    add_mail,
+    delete_mail,
+    get_bulletin_content,
+    get_bulletins,
+    get_channels,
+    get_mail,
+    get_mail_content,
+    get_sender_id_by_mail_id,
 )
 from utils import (
-    get_node_id_from_num, get_node_info,
-    get_node_short_name, send_message,
-    update_user_state
+    get_node_id_from_num,
+    get_node_info,
+    get_node_short_name,
+    send_message,
+    update_user_state,
 )
 
 DEFAULT_MAIN_MENU_ITEMS = ['Q', 'B', 'U', 'X']
@@ -94,9 +102,35 @@ def handle_mail_command(sender_id, interface):
 
 
 def handle_bulletin_command(sender_id, interface):
-    response = f"📰Bulletin Menu📰\nWhich board would you like to enter?\n[G]eneral  [I]nfo  [N]ews  [U]rgent"
+    response = "📰Bulletin Menu📰\nWhich board would you like to enter?\n[G]eneral  [I]nfo  [N]ews  [U]rgent"
     send_message(response, sender_id, interface)
     update_user_state(sender_id, {'command': 'BULLETIN_MENU', 'step': 1})
+
+
+def show_bulletin_board_menu(sender_id, board_name, interface):
+    bulletins = get_bulletins(board_name)
+    response = f"{board_name} has {len(bulletins)} messages.\n[R]ead  [P]ost  E[X]IT"
+    send_message(response, sender_id, interface)
+    update_user_state(
+        sender_id,
+        {'command': 'BULLETIN_ACTION', 'step': 2, 'board': board_name}
+    )
+
+
+def show_bulletin_list(sender_id, board_name, interface):
+    bulletins = get_bulletins(board_name)
+    if not bulletins:
+        send_message(f"No bulletins in {board_name}.", sender_id, interface)
+        show_bulletin_board_menu(sender_id, board_name, interface)
+        return
+
+    send_message(f"Choose a bulletin number to view from {board_name}:", sender_id, interface)
+    for bulletin in bulletins:
+        send_message(f"[{bulletin[0]}] {bulletin[1]}", sender_id, interface)
+    update_user_state(
+        sender_id,
+        {'command': 'BULLETIN_READ', 'step': 3, 'board': board_name}
+    )
 
 
 def handle_exit_command(sender_id, interface):
@@ -117,7 +151,7 @@ def handle_fortune_command(sender_id, interface):
         if not fortunes:
             send_message("No fortunes available.", sender_id, interface)
             return
-        fortune = random.choice(fortunes).strip()
+        fortune = secrets.choice(fortunes).strip()
         decorated_fortune = f"🔮 {fortune} 🔮"
         send_message(decorated_fortune, sender_id, interface)
     except Exception as e:
@@ -190,23 +224,12 @@ def handle_bb_steps(sender_id, message, step, state, interface, bbs_nodes):
             send_message("Invalid board selection. Please choose 0, 1, 2, or 3.", sender_id, interface)
             handle_bulletin_command(sender_id, interface)
             return
-        bulletins = get_bulletins(board_name)
-        response = f"{board_name} has {len(bulletins)} messages.\n[R]ead  [P]ost"
-        send_message(response, sender_id, interface)
-        update_user_state(sender_id, {'command': 'BULLETIN_ACTION', 'step': 2, 'board': board_name})
+        show_bulletin_board_menu(sender_id, board_name, interface)
 
     elif step == 2:
         board_name = state['board']
         if message.lower() == 'r':
-            bulletins = get_bulletins(board_name)
-            if bulletins:
-                send_message(f"Select a bulletin number to view from {board_name}:", sender_id, interface)
-                for bulletin in bulletins:
-                    send_message(f"[{bulletin[0]}] {bulletin[1]}", sender_id, interface)
-                update_user_state(sender_id, {'command': 'BULLETIN_READ', 'step': 3, 'board': board_name})
-            else:
-                send_message(f"No bulletins in {board_name}.", sender_id, interface)
-                handle_bb_steps(sender_id, 'e', 1, state, interface, bbs_nodes)
+            show_bulletin_list(sender_id, board_name, interface)
         elif message.lower() == 'p':
             if board_name.lower() == 'urgent':
                 node_id = get_node_id_from_num(sender_id, interface)
@@ -214,25 +237,35 @@ def handle_bb_steps(sender_id, message, step, state, interface, bbs_nodes):
                 logging.info(f"Checking permissions for node_id: {node_id} with allowed_nodes: {allowed_nodes}")  # Debug statement
                 if allowed_nodes and node_id not in allowed_nodes:
                     send_message("You don't have permission to post to this board.", sender_id, interface)
-                    handle_bb_steps(sender_id, 'e', 1, state, interface, bbs_nodes)
+                    show_bulletin_board_menu(sender_id, board_name, interface)
                     return
             send_message("What is the subject of your bulletin? Keep it short.", sender_id, interface)
             update_user_state(sender_id, {'command': 'BULLETIN_POST', 'step': 4, 'board': board_name})
+        elif message.lower() == 'x':
+            handle_bulletin_command(sender_id, interface)
+        else:
+            send_message("Invalid option. Choose R, P, or X.", sender_id, interface)
+            show_bulletin_board_menu(sender_id, board_name, interface)
 
     elif step == 3:
+        if message.lower() == 'x':
+            show_bulletin_board_menu(sender_id, state['board'], interface)
+            return
         try:
             bulletin_id = int(message)
         except ValueError:
             send_message("Invalid bulletin number.", sender_id, interface)
+            show_bulletin_list(sender_id, state['board'], interface)
             return
         bulletin = get_bulletin_content(bulletin_id)
         if bulletin is None:
             send_message("Bulletin not found.", sender_id, interface)
+            show_bulletin_list(sender_id, state['board'], interface)
             return
-        sender_short_name, date, subject, content, unique_id = bulletin
+        sender_short_name, date, subject, content, _ = bulletin
         send_message(f"From: {sender_short_name}\nDate: {date}\nSubject: {subject}\n- - - - - - -\n{content}", sender_id, interface)
         board_name = state['board']
-        handle_bb_steps(sender_id, 'e', 1, state, interface, bbs_nodes)
+        show_bulletin_list(sender_id, board_name, interface)
 
     elif step == 4:
         subject = message
@@ -251,9 +284,9 @@ def handle_bb_steps(sender_id, message, step, state, interface, bbs_nodes):
                 update_user_state(sender_id, None)
                 return
             sender_short_name = node_info['user'].get('shortName', f"Node {sender_id}")
-            unique_id = add_bulletin(board, sender_short_name, subject, content, bbs_nodes, interface)
+            add_bulletin(board, sender_short_name, subject, content, bbs_nodes, interface)
             send_message(f"Your bulletin '{subject}' has been posted to {board}.\n(╯°□°)╯📄📌[{board}]", sender_id, interface)
-            handle_bb_steps(sender_id, 'e', 1, state, interface, bbs_nodes)
+            handle_bulletin_command(sender_id, interface)
         else:
             state['content'] += message + "\n"
             update_user_state(sender_id, state)
@@ -277,7 +310,7 @@ def handle_mail_steps(sender_id, message, step, state, interface, bbs_nodes):
                 update_user_state(sender_id, {'command': 'MAIL', 'step': 2})
             else:
                 send_message("There are no messages in your mailbox.📭", sender_id, interface)
-                update_user_state(sender_id, None)
+                handle_mail_command(sender_id, interface)
         elif choice == 's':
             send_message("What is the Short Name of the node you want to leave a message for?", sender_id, interface)
             update_user_state(sender_id, {'command': 'MAIL', 'step': 3})
@@ -298,7 +331,7 @@ def handle_mail_steps(sender_id, message, step, state, interface, bbs_nodes):
         except (TypeError, ValueError):
             logging.info(f"Node {sender_id} tried to access non-existent message")
             send_message("Mail not found", sender_id, interface)
-            update_user_state(sender_id, None)
+            handle_mail_command(sender_id, interface)
 
     elif step == 3:
         short_name = message.lower()
@@ -323,14 +356,14 @@ def handle_mail_steps(sender_id, message, step, state, interface, bbs_nodes):
             sender_node_id = get_node_id_from_num(sender_id, interface)
             delete_mail(unique_id, sender_node_id, bbs_nodes, interface)
             send_message("The message has been deleted 🗑️", sender_id, interface)
-            update_user_state(sender_id, None)
+            handle_mail_command(sender_id, interface)
         elif message.lower() == "r":
             sender = state['sender']
             send_message(f"Send your reply to {sender} now, followed by a message with END", sender_id, interface)
             update_user_state(sender_id, {'command': 'MAIL', 'step': 7, 'reply_to_mail_id': state['mail_id'], 'subject': f"Re: {state['subject']}", 'content': ''})
         else:
             send_message("The message has been kept in your inbox.✉️", sender_id, interface)
-            update_user_state(sender_id, None)
+            handle_mail_command(sender_id, interface)
 
     elif step == 5:
         subject = message
@@ -369,8 +402,7 @@ def handle_mail_steps(sender_id, message, step, state, interface, bbs_nodes):
             notification_message = f"You have a new mail message from {sender_short_name}. Check your mailbox by responding to this message with CM."
             send_message(notification_message, recipient_id, interface)
 
-            update_user_state(sender_id, None)
-            update_user_state(sender_id, {'command': 'MAIL', 'step': 8})
+            handle_mail_command(sender_id, interface)
         else:
             state['content'] += message + "\n"
             update_user_state(sender_id, state)
@@ -385,7 +417,7 @@ def handle_mail_steps(sender_id, message, step, state, interface, bbs_nodes):
 
 def handle_wall_of_shame_command(sender_id, interface):
     response = "Devices with battery levels below 20%:\n"
-    for node_id, node in interface.nodes.items():
+    for node in interface.nodes.values():
         metrics = node.get('deviceMetrics', {})
         battery_level = metrics.get('batteryLevel', 101)
         if battery_level < 20:
@@ -474,8 +506,8 @@ def handle_send_mail_command(sender_id, message, interface, bbs_nodes):
         recipient_name = get_node_name(recipient_id, interface)
         sender_short_name = get_node_short_name(get_node_id_from_num(sender_id, interface), interface)
 
-        unique_id = add_mail(get_node_id_from_num(sender_id, interface), sender_short_name, recipient_id, subject,
-                             content, bbs_nodes, interface)
+        add_mail(get_node_id_from_num(sender_id, interface), sender_short_name, recipient_id, subject,
+                 content, bbs_nodes, interface)
         send_message(f"Mail has been sent to {recipient_name}.", sender_id, interface)
 
         notification_message = f"You have a new mail message from {sender_short_name}. Check your mailbox by responding to this message with CM."
@@ -542,14 +574,14 @@ def handle_delete_mail_confirmation(sender_id, message, state, interface, bbs_no
             sender_node_id = get_node_id_from_num(sender_id, interface)
             delete_mail(unique_id, sender_node_id, bbs_nodes, interface)
             send_message("The message has been deleted 🗑️", sender_id, interface)
-            update_user_state(sender_id, None)
+            handle_mail_command(sender_id, interface)
         elif choice == 'r':
             sender = state['sender']
             send_message(f"Send your reply to {sender} now, followed by a message with END", sender_id, interface)
             update_user_state(sender_id, {'command': 'MAIL', 'step': 7, 'reply_to_mail_id': state['mail_id'], 'subject': f"Re: {state['subject']}", 'content': ''})
         else:
             send_message("The message has been kept in your inbox.✉️", sender_id, interface)
-            update_user_state(sender_id, None)
+            handle_mail_command(sender_id, interface)
 
     except Exception as e:
         logging.error(f"Error processing delete mail confirmation: {e}")
@@ -567,7 +599,7 @@ def handle_post_bulletin_command(sender_id, message, interface, bbs_nodes):
         _, board_name, subject, content = parts
         sender_short_name = get_node_short_name(get_node_id_from_num(sender_id, interface), interface)
 
-        unique_id = add_bulletin(board_name, sender_short_name, subject, content, bbs_nodes, interface)
+        add_bulletin(board_name, sender_short_name, subject, content, bbs_nodes, interface)
         send_message(f"Your bulletin '{subject}' has been posted to {board_name}.", sender_id, interface)
 
 
@@ -615,7 +647,7 @@ def handle_read_bulletin_command(sender_id, message, state, interface):
             return
 
         bulletin_id = bulletins[message_number][0]
-        sender, date, subject, content, unique_id = get_bulletin_content(bulletin_id)
+        sender, date, subject, content, _ = get_bulletin_content(bulletin_id)
         response = f"Date: {date}\nFrom: {sender}\nSubject: {subject}\n\n{content}"
         send_message(response, sender_id, interface)
 

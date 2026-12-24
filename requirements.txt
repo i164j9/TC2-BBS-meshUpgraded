@@ -1,2 +1,3 @@
 meshtastic
+meshcore
 pypubsub

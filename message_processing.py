@@ -11,8 +11,11 @@ from command_handlers import (
     handle_post_channel_command, handle_list_channels_command, handle_quick_help_command
 )
 from db_operations import add_bulletin, add_mail, delete_bulletin, delete_mail, get_db_connection, add_channel
-from js8call_integration import handle_js8call_command, handle_js8call_steps, handle_group_message_selection
-from utils import get_user_state, get_node_short_name, get_node_id_from_num, send_message
+# from js8call_integration import handle_js8call_command, handle_js8call_steps, handle_group_message_selection
+from utils import (
+    get_user_state, get_node_short_name, get_node_id_from_num,
+    record_user_channel, send_message
+)
 
 main_menu_handlers = {
     "q": handle_quick_help_command,
@@ -25,7 +28,7 @@ bbs_menu_handlers = {
     "m": handle_mail_command,
     "b": handle_bulletin_command,
     "c": handle_channel_directory_command,
-    "j": handle_js8call_command,
+    # "j": handle_js8call_command,
     "x": handle_help_command
 }
 
@@ -47,11 +50,45 @@ bulletin_menu_handlers = {
 }
 
 
+def exit_bulletin_board(sender_id, interface, state):
+    del state
+    handle_bulletin_command(sender_id, interface)
+
+
 board_action_handlers = {
     "r": lambda sender_id, interface, state: handle_bb_steps(sender_id, 'r', 2, state, interface, None),
     "p": lambda sender_id, interface, state: handle_bb_steps(sender_id, 'p', 2, state, interface, None),
-    "x": handle_help_command
+    "x": exit_bulletin_board,
 }
+
+
+def handle_file_protocol_message(sender_id, message, interface):
+    parts = message.split()
+    if not parts or parts[0] != 'BBSF1':
+        return False
+
+    if len(parts) < 2:
+        return True
+
+    nonce = parts[1]
+    if len(nonce) != 8 or any(character not in '0123456789abcdef' for character in nonce):
+        return True
+
+    prefix = f'BBSF1 {nonce}'
+    if (
+        len(parts) == 4
+        and parts[2] == 'LIST'
+        and parts[3].isascii()
+        and parts[3].isdecimal()
+        and len(parts[3]) <= 18
+    ):
+        response = f'{prefix} EMPTY'
+    else:
+        response = f'{prefix} ERR Unsupported file command'
+
+    send_message(response, sender_id, interface)
+    return True
+
 
 def process_message(sender_id, message, interface, is_sync_message=False):
     state = get_user_state(sender_id)
@@ -90,6 +127,8 @@ def process_message(sender_id, message, interface, is_sync_message=False):
             channel_name, channel_url = message[len("CHANNEL|"):].split("|", 1)
             add_channel(channel_name, channel_url)
     else:
+        if handle_file_protocol_message(sender_id, message_strip, interface):
+            return
         if message_lower.startswith("sm,,"):
             handle_send_mail_command(sender_id, message_strip, interface, bbs_nodes)
         elif message_lower.startswith("cm"):
@@ -114,26 +153,22 @@ def process_message(sender_id, message, interface, is_sync_message=False):
             elif state and state['command'] == 'BULLETIN_MENU':
                 handlers = bulletin_menu_handlers
             elif state and state['command'] == 'BULLETIN_ACTION':
-                handlers = board_action_handlers
-            elif state and state['command'] == 'JS8CALL_MENU':
-                handle_js8call_steps(sender_id, message, state['step'], interface, state)
+                if message_lower in board_action_handlers:
+                    board_action_handlers[message_lower](sender_id, interface, state)
+                else:
+                    handle_bb_steps(sender_id, message, 2, state, interface, bbs_nodes)
                 return
-            elif state and state['command'] == 'GROUP_MESSAGES':
-                handle_group_message_selection(sender_id, message, state['step'], state, interface)
-                return
+            # elif state and state['command'] == 'JS8CALL_MENU':
+            #     handle_js8call_steps(sender_id, message, state['step'], interface, state)
+            #     return
+            # elif state and state['command'] == 'GROUP_MESSAGES':
+            #     handle_group_message_selection(sender_id, message, state['step'], state, interface)
+            #     return
             else:
                 handlers = main_menu_handlers
 
-            if message_lower == 'x':
-                # Reset to main menu state
-                handle_help_command(sender_id, interface)
-                return
-
             if message_lower in handlers:
-                if state and state['command'] in ['BULLETIN_ACTION', 'BULLETIN_READ', 'BULLETIN_POST', 'BULLETIN_POST_CONTENT']:
-                    handlers[message_lower](sender_id, interface, state)
-                else:
-                    handlers[message_lower](sender_id, interface)
+                handlers[message_lower](sender_id, interface)
             elif state:
                 command = state['command']
                 step = state['step']
@@ -166,10 +201,10 @@ def process_message(sender_id, message, interface, is_sync_message=False):
                     handle_bb_steps(sender_id, message, 5, state, interface, bbs_nodes)
                 elif command == 'BULLETIN_READ':
                     handle_bb_steps(sender_id, message, 3, state, interface, bbs_nodes)
-                elif command == 'JS8CALL_MENU':
-                    handle_js8call_steps(sender_id, message, step, interface, state)
-                elif command == 'GROUP_MESSAGES':
-                    handle_group_message_selection(sender_id, message, step, state, interface)
+                # elif command == 'JS8CALL_MENU':
+                #     handle_js8call_steps(sender_id, message, step, interface, state)
+                # elif command == 'GROUP_MESSAGES':
+                #     handle_group_message_selection(sender_id, message, step, state, interface)
                 else:
                     handle_help_command(sender_id, interface)
             else:
@@ -184,6 +219,7 @@ def on_receive(packet, interface):
             sender_id = packet['from']
             to_id = packet.get('to')
             sender_node_id = packet['fromId']
+            record_user_channel(sender_id, packet.get('channel'))
 
             sender_short_name = get_node_short_name(sender_node_id, interface)
             receiver_short_name = get_node_short_name(get_node_id_from_num(to_id, interface),

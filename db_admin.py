@@ -1,11 +1,25 @@
+import configparser
+import os
 import sqlite3
 import threading
+from pathlib import Path
+
+from utils import safe_print
 
 thread_local = threading.local()
+config = configparser.ConfigParser()
+config.read('config.ini')
+configured_database_path = os.environ.get(
+    'TC2_BBS_DB_PATH',
+    config.get('database', 'path', fallback='bulletins.db')
+)
+database_path = Path(configured_database_path)
+if not database_path.is_absolute():
+    database_path = Path('config.ini').resolve().parent / database_path
 
 def get_db_connection():
     if not hasattr(thread_local, 'connection'):
-        thread_local.connection = sqlite3.connect('bulletins.db')
+        thread_local.connection = sqlite3.connect(database_path)
     return thread_local.connection
 
 def initialize_database():
@@ -60,15 +74,15 @@ def list_mail():
     conn = get_db_connection()
     c = conn.cursor()
     c.execute("SELECT id, sender, sender_short_name, recipient, date, subject, unique_id FROM mail")
-    mail = c.fetchall()
-    if mail:
+    mail_rows = c.fetchall()
+    if mail_rows:
         print_bold("Mail:")
-        for mail in mail:
+        for mail in mail_rows:
             print_bold(f"(ID: {mail[0]}, Sender: {mail[2]}, Recipient: {mail[3]}, Subject: {mail[5]})")
     else:
         print_bold("No mail found.")
     print_separator()
-    return mail
+    return mail_rows
 
 def list_channels():
     conn = get_db_connection()
@@ -153,14 +167,14 @@ def delete_channel():
         print_separator()
 
 def display_menu():
-    print("Menu:")
-    print("1. List Bulletins")
-    print("2. List Mail")
-    print("3. List Channels")
-    print("4. Delete Bulletins")
-    print("5. Delete Mail")
-    print("6. Delete Channels")
-    print("7. Exit")
+    safe_print("Menu:")
+    safe_print("1. List Bulletins")
+    safe_print("2. List Mail")
+    safe_print("3. List Channels")
+    safe_print("4. Delete Bulletins")
+    safe_print("5. Delete Mail")
+    safe_print("6. Delete Channels")
+    safe_print("7. Exit")
 
 def display_banner():
     banner = """
@@ -176,16 +190,16 @@ Database Administrator
     print_separator()
 
 def clear_screen():
-    print("\033[2J\033[H", end='')
+    safe_print("\033[2J\033[H", end='')
 
 def input_bold(prompt):
-    print("\033[1m")  # ANSI escape code for bold text
+    safe_print("\033[1m")  # ANSI escape code for bold text
     response = input(prompt)
-    print("\033[0m")  # ANSI escape code to reset text
+    safe_print("\033[0m")  # ANSI escape code to reset text
     return response
 
 def print_bold(message):
-    print("\033[1m" + message + "\033[0m")  # Bold text
+    safe_print("\033[1m" + message + "\033[0m")  # Bold text
 
 def print_separator():
     print_bold("========================")

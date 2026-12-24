@@ -1,36 +1,29 @@
-# From original Dockerfile at https://github.com/TheCommsChannel/TC2-BBS-mesh
-FROM debian:stable-slim AS build
+FROM python:3.12-alpine
 
-RUN apt-get update && \
-  apt-get install -y \
-  git \
-  && apt-get clean && rm -rf /var/lib/apt/lists/*
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PYTHONUTF8=1 \
+    PYTHONIOENCODING=utf-8
 
-# Clone the repository
-RUN git clone https://github.com/TheCommsChannel/TC2-BBS-mesh.git
+RUN adduser --disabled-password mesh && \
+    mkdir -p /home/mesh/bbs/config /home/mesh/bbs/data /home/mesh/bbs/defaults && \
+    chown -R mesh:mesh /home/mesh/bbs
 
-####
-
-FROM --platform=$BUILDPLATFORM python:alpine
-
-# Switch to non-root user
-RUN adduser --disabled-password mesh
-USER mesh
-RUN mkdir -p /home/mesh/bbs
 WORKDIR /home/mesh/bbs
 
-# Install Python dependencies
-COPY --from=build /TC2-BBS-mesh/requirements.txt ./
+COPY requirements.txt ./
 RUN pip install --no-cache-dir --break-system-packages -r requirements.txt
 
-# Copy over app code
-COPY --from=build /TC2-BBS-mesh/*.py ./
+COPY *.py ./
+COPY example_config.ini fortunes.txt ./defaults/
+COPY docker/configini.sh ./configini.sh
+RUN chmod 0755 ./configini.sh
 
-# Define config volume
+USER mesh
+
 VOLUME /home/mesh/bbs/config
-WORKDIR /home/mesh/bbs/config
-COPY --from=build /TC2-BBS-mesh/example_config.ini ./config.ini
-COPY --from=build /TC2-BBS-mesh/fortunes.txt ./
+VOLUME /home/mesh/bbs/data
 
-# Define the command to run
-ENTRYPOINT [ "python3", "/home/mesh/bbs/server.py" ]
+WORKDIR /home/mesh/bbs/config
+
+ENTRYPOINT ["/home/mesh/bbs/configini.sh"]
