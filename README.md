@@ -14,6 +14,31 @@ One radio transport is selected at startup:
 The transports are alternatives; a single server process does not open
 Meshtastic and MeshCore simultaneously.
 
+## Upstream compatibility
+
+> **Limited compatibility:** This version can communicate with the upstream
+> [TheCommsChannel/TC2-BBS-mesh](https://github.com/TheCommsChannel/TC2-BBS-mesh)
+> when both servers use Meshtastic and each server lists the other's node ID in
+> `[sync] bbs_nodes`. Ordinary bulletin and mail synchronization retain the
+> upstream wire formats.
+
+Mixed-version operation has these limitations:
+
+- An upstream Meshtastic-only server cannot communicate with this server while
+  this server is using `meshcore_serial`; TC²-BBS does not bridge transports.
+- Cross-version bulletin deletion is not reliable because the versions use
+  different identifier semantics.
+- Channel-directory synchronization is not reliable between these versions.
+- Synchronized records that exceed one radio message may fail because the
+  upstream peer protocol does not reassemble chunks.
+- JS8Call is retained but disabled in this version and therefore does not
+  interoperate unless its lifecycle and menu routing are re-enabled.
+
+Back up `bulletins.db` before upgrading an existing installation. Existing
+upstream configuration and core database tables can be loaded by this version,
+but Docker installations require a manual configuration/database volume
+migration.
+
 ## Requirements
 
 - Python 3.10 or newer
