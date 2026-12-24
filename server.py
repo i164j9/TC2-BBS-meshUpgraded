@@ -64,7 +64,7 @@ def display_banner():
    ██║   ╚██████╗███████╗      ██████╔╝██████╔╝███████║
    ╚═╝    ╚═════╝╚══════╝      ╚═════╝ ╚═════╝ ╚══════╝
 Meshtastic / MeshCore Version 0.2.0
-https://github.com/i164j9/TC2-BBS-mesh-main
+https://github.com/i164j9/TC2-BBS-meshUpgraded
 """
     safe_print(banner)
 

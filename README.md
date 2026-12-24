@@ -75,7 +75,7 @@ Transport-specific requirements:
 ## Installation
 
 ```sh
-git clone https://github.com/i164j9/TC2-BBS-mesh-main.git
+git clone https://github.com/i164j9/TC2-BBS-meshUpgraded.git
 cd TC2-BBS-mesh
 python3 -m venv venv
 source venv/bin/activate
