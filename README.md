@@ -310,12 +310,15 @@ Example:
 ```sh
 python mesh_feature_soak_test.py \
   --port /dev/ttyUSB1 \
-  --node !1234abcd \
+  --node '!1234abcd' \
   --channel 0 \
   --chat-channel 0 \
   --duration-hours 24 \
   --output bbs-feature-soak.csv
 ```
+
+Keep the node ID in single quotes so shells do not interpret `!` as history
+expansion.
 
 The client radio must be separate from the radio owned by the BBS process.
 Each cycle creates a persistent Urgent bulletin and does not delete it.
