@@ -45,8 +45,32 @@ migration.
 - A radio configured for one of the supported transports
 - Permission to access the selected serial device, when using USB
 
-Python dependencies are listed in [`requirements.txt`](requirements.txt) and
-include `meshtastic`, `meshcore`, and `pypubsub`.
+The following Python packages are required and are installed from
+[`requirements.txt`](requirements.txt):
+
+| Package | Purpose |
+| --- | --- |
+| `meshtastic` | Meshtastic serial/TCP transport and shared packet constants |
+| `meshcore` | MeshCore Companion serial transport; this sets the Python 3.10 minimum |
+| `pypubsub` | In-process Meshtastic receive-event delivery |
+
+All three packages are currently installed for every deployment because the
+server loads both transport adapters before selecting the configured
+interface. An external MQTT broker or MQTT client package is not required.
+JS8Call has no additional Python package dependency, but its retained adapter
+is currently disabled.
+
+Transport-specific requirements:
+
+- **Meshtastic serial:** a supported Meshtastic radio and an accessible USB
+  serial device.
+- **Meshtastic TCP:** a supported network-connected Meshtastic radio and its
+  reachable hostname or IP address.
+- **MeshCore serial:** a radio flashed with MeshCore Companion firmware and an
+  accessible USB serial device. This path remains unverified on physical
+  hardware.
+- **Linux USB:** the user must have serial-device permission, commonly through
+  the `dialout` group or an appropriate udev rule.
 
 ## Installation
 
