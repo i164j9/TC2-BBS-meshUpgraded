@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 
 """
-TC²-BBS Server for Meshtastic and MeshCore by TheCommsChannel (TC²)
-Date: 07/14/2024
-Version: 0.1.6
+TC²-BBS Server for Meshtastic and MeshCore by i16j4 forked from TheCommsChannel (TC²)
+Date: 12/23/2026
+Version: 0.2.0
 
 Description:
-The system allows for mail message handling, bulletin boards, and a channel
-directory. It uses a configuration file for setup details and an SQLite3
-database for data storage. Mail messages and bulletins are synced with
-other BBS servers listed in the config.ini file.
+TC²-BBS provides radio-accessible mail, bulletin boards, urgent public
+notifications, a channel directory, node statistics, and BBS peer
+synchronization backed by SQLite. A single configured transport connects
+through Meshtastic serial/TCP or the experimental MeshCore Companion serial
+adapter. Core Meshtastic mail and bulletin synchronization remains compatible
+with upstream TC²-BBS peers, subject to the limitations documented in the
+README. Retained JS8Call support is currently disabled.
 """
 
 import logging
@@ -31,8 +34,8 @@ logger = logging.getLogger(__name__)
 # General logging
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
 )
 
 # JS8Call logging
@@ -60,10 +63,11 @@ def display_banner():
    ██║   ██║     ██╔═══╝ ╚════╝██╔══██╗██╔══██╗╚════██║
    ██║   ╚██████╗███████╗      ██████╔╝██████╔╝███████║
    ╚═╝    ╚═════╝╚══════╝      ╚═════╝ ╚═════╝ ╚══════╝
-Meshtastic / MeshCore Version
+Meshtastic / MeshCore Version 0.2.0
 https://github.com/i164j9/TC2-BBS-mesh-main
 """
     safe_print(banner)
+
 
 def main():
     configure_utf8_output()
@@ -73,21 +77,23 @@ def main():
 
     try:
         args = init_cli_parser()
-        config_path = args.config or 'config.ini'
+        config_path = args.config or "config.ini"
         system_config = initialize_config(config_path)
         merge_config(system_config, args)
-        configure_menu_items(system_config['config'])
+        configure_menu_items(system_config["config"])
         configure_messaging(
-            system_config['message_max_payload_bytes'],
-            system_config['message_send_delay_seconds']
+            system_config["message_max_payload_bytes"],
+            system_config["message_send_delay_seconds"],
         )
-        configure_database(system_config['database_path'])
+        configure_database(system_config["database_path"])
 
         interface = cast(BBSInterface, get_interface(system_config))
-        interface.bbs_nodes = system_config['bbs_nodes']
-        interface.allowed_nodes = system_config['allowed_nodes']
+        interface.bbs_nodes = system_config["bbs_nodes"]
+        interface.allowed_nodes = system_config["allowed_nodes"]
 
-        logger.info(f"TC²-BBS is running on {system_config['interface_type']} interface...")
+        logger.info(
+            f"TC²-BBS is running on {system_config['interface_type']} interface..."
+        )
 
         initialize_database()
         flush_pending_sync(interface.bbs_nodes, interface)
@@ -95,9 +101,9 @@ def main():
         def receive_packet(packet, interface):
             on_receive(packet, interface)
 
-        set_receive_callback = getattr(interface, 'set_receive_callback', None)
+        set_receive_callback = getattr(interface, "set_receive_callback", None)
         if set_receive_callback is None:
-            pub.subscribe(receive_packet, system_config['mqtt_topic'])
+            pub.subscribe(receive_packet, system_config["mqtt_topic"])
         else:
             set_receive_callback(receive_packet)
 
@@ -118,8 +124,9 @@ def main():
     #         if interface is not None:
     #             interface.close()
     finally:
-                if interface is not None:
-                    interface.close()
+        if interface is not None:
+            interface.close()
+
 
 if __name__ == "__main__":
     main()
